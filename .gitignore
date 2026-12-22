@@ -1,0 +1,9 @@
+/build/
+/scannito
+/scannito.exe
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.db
