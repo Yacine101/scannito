@@ -30,11 +30,42 @@ HIGH     jinja2 2.4.1  CVE-2019-10906  CVSS 8.6  EPSS 3.6%
   fix: upgrade to 2.10.1 or later
 ```
 
-## Build
+## Install on Linux
 
-You need a C compiler. SQLite and miniz are included.
+1. Install a C compiler, make, git and curl (`update` uses its library):
 
-- Linux, macOS: `make`, which creates `./scannito`
+   ```
+   sudo apt install build-essential git curl     # Debian, Ubuntu
+   sudo dnf install gcc make git curl         # Fedora, RHEL
+   sudo pacman -S --needed base-devel git curl   # Arch
+   ```
+
+2. Build it and put it on your PATH:
+
+   ```
+   git clone https://github.com/Yacine101/scannito.git
+   cd scannito
+   make
+   sudo install -m 755 scannito /usr/local/bin/scannito
+   ```
+
+   Without root: `install -D -m 755 scannito ~/.local/bin/scannito`, if `~/.local/bin` is on your PATH.
+
+3. Download the threat data, then scan a project:
+
+   ```
+   scannito update
+   scannito scan ~/my-project
+   ```
+
+To upgrade, run `git pull && make` in the folder and repeat the `install` command. To uninstall,
+delete `/usr/local/bin/scannito` and the database folder `~/.local/share/scannito`.
+
+## Other systems
+
+SQLite and miniz are included, so a C compiler is enough to build.
+
+- macOS: `make`, which creates `./scannito`
 - Windows (or anywhere with CMake): `cmake -B build && cmake --build build --config Release`
 
 `update` uses WinHTTP on Windows and the system's libcurl elsewhere, loaded when needed.
