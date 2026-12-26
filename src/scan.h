@@ -49,11 +49,16 @@ typedef struct {
     Finding *f; int nf, cf;
     DepFinding *d; int nd, cd;
     int packages;
+    Buf notes;         /* lines for the user about what was not covered */
 } Scan;
 
 void add_finding(Scan *s, const char *file, const Lexed *x, int line, int col, const Rule *r, int likely, char *why);
 void scan_source(Scan *s, const char *file, const Lexed *x);
 void scan_secrets_and_iocs(Scan *s, const char *file, const Lexed *x);
+int placeholder(const char *s, size_t n); /* looks like sample text rather than a real credential */
+/* Terraform is checked as a whole after the walk, because modules span files. */
+void tf_add(Scan *s, char *path, char *src, Lexed *x); /* takes ownership */
+void tf_scan(Scan *s);
 /* Returns 1 when `base` is a dependency manifest of a supported ecosystem. */
 int is_manifest(const char *base);
 void scan_manifest(Scan *s, const char *path, const char *base);

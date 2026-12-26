@@ -266,8 +266,10 @@ void add_finding(Scan *o, const char *file, const Lexed *x, int line, int col, c
     const char *l = x->src + x->line_off[line - 1];
     size_t n = strcspn(l, "\r\n");
     if (sc_memmem(l, n, "scannito:ignore", 15)) { free(why); return; }
-    for (int i = o->nf - 1; i >= 0 && !strcmp(o->f[i].file, file); i--)
-        if (o->f[i].line == line && o->f[i].cwe == r->cwe) {
+    int tf = x->lang == L_TF; /* one resource line can lack several settings, and files come in any order */
+    for (int i = o->nf - 1; i >= 0; i--)
+        if (strcmp(o->f[i].file, file)) { if (!tf) break; }
+        else if (o->f[i].line == line && o->f[i].cwe == r->cwe && (!tf || r->cwe == 798 || !strcmp(o->f[i].id, r->id))) {
             if (r->sev > o->f[i].sev) { o->f[i].sev = r->sev; o->f[i].title = r->title; o->f[i].fix = r->fix; o->f[i].id = r->id; }
             if (likely && !o->f[i].likely) { o->f[i].likely = 1; free(o->f[i].why); o->f[i].why = why; } else free(why);
             return;
@@ -573,7 +575,7 @@ void scan_source(Scan *o, const char *file, const Lexed *x) {
 
 /* ---------- secrets and indicators of compromise ---------- */
 
-static int placeholder(const char *s, size_t n) {
+int placeholder(const char *s, size_t n) {
     static const char *const W[] = {"example", "changeme", "change_me", "your", "xxxx", "placeholder", "<", "${", "{{", "%s", "todo", "dummy", "****", "password", "secret", "getenv", "env[", "#{", NULL};
     char low[128];
     size_t k = n < 127 ? n : 127;
@@ -613,7 +615,7 @@ void scan_secrets_and_iocs(Scan *o, const char *file, const Lexed *x) {
         if (!n) continue;
         int c[4], quoted = memchr(s, '"', n) || memchr(s, '\'', n);
         for (int i = 0; i < NS; i++) {
-            if (i == 4 && !quoted) continue;
+            if (i == 4 && (!quoted || x->lang == L_TF)) continue; /* tf.c checks names and values */
             if (!re_search(re[i], s, n, c)) continue;
             if (i == 4 && (c[2] < 0 || placeholder(s + c[2], (size_t)(c[3] - c[2])))) continue;
             add_finding(o, file, x, ln + 1, c[0] + 1, &S[i].r, 1, NULL);

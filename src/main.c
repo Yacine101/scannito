@@ -1,5 +1,6 @@
 /* scannito update | scannito scan <path> */
 #include "feeds.h"
+#include "hcl.h"
 #include "scan.h"
 
 #define MAX_FILE ((size_t)8 << 20)
@@ -8,7 +9,8 @@ static void usage(FILE *f) {
     fputs("scannito " SC_VERSION "\n\n"
           "  scannito update         download threat intelligence into the local database\n"
           "  scannito scan <path>    scan a source tree\n\n"
-          "Languages: C, C++, Java, PHP, Python, Ruby, .NET (C#, VB), Bash\n", f);
+          "Languages: C, C++, Java, PHP, Python, Ruby, .NET (C#, VB), Bash,\n"
+          "           Terraform (AWS)\n", f);
 }
 
 static char *db_path(void) {
@@ -53,7 +55,7 @@ static int cmd_update(void) {
 typedef struct {
     Scan s;
     int files, langs, too_big;
-    int per[9];                          /* files per language bit */
+    int per[N_LANGS];                          /* files per language bit */
     struct { const char *name; int n; } other[32];
     int nother, manifests;
 } Run;
@@ -64,6 +66,7 @@ static const char *unsupported(const char *base) {
         {".rs", "Rust"}, {".kt", "Kotlin"}, {".swift", "Swift"}, {".scala", "Scala"}, {".pl", "Perl"}, {".pm", "Perl"}, {".lua", "Lua"}, {".r", "R"}, {".m", "Objective-C"},
         {".dart", "Dart"}, {".ex", "Elixir"}, {".exs", "Elixir"}, {".erl", "Erlang"}, {".hs", "Haskell"}, {".clj", "Clojure"}, {".groovy", "Groovy"}, {".ps1", "PowerShell"},
         {".fs", "F#"}, {".jl", "Julia"}, {".zig", "Zig"}, {".sol", "Solidity"}, {".ml", "OCaml"}, {".vue", "Vue"}, {".asm", "Assembly"}, {".bat", "Batch"}};
+    if (sc_ends(base, ".tf.json")) return "Terraform JSON";
     const char *d = strrchr(base, '.');
     for (size_t i = 0; d && i < sizeof U / sizeof *U; i++) if (sc_ieq(d, U[i][0])) return U[i][1];
     return NULL;
@@ -73,6 +76,7 @@ static void on_file(const char *path, const char *base, void *ud) {
     Run *r = ud;
     if (is_manifest(base)) { r->manifests++; scan_manifest(&r->s, path, base); }
     int lang = lang_of(base);
+    hcl_note_path(path);
     const char *u = lang ? NULL : unsupported(base);
     if (u) {
         for (int i = 0; i < r->nother; i++) if (!strcmp(r->other[i].name, u)) { r->other[i].n++; return; }
@@ -96,11 +100,11 @@ static void on_file(const char *path, const char *base, void *ud) {
     lex_file(&x, lang, src, n);
     scan_source(&r->s, path, &x);
     scan_secrets_and_iocs(&r->s, path, &x);
-    lex_free(&x);
-    free(src);
+    if (lang == L_TF) tf_add(&r->s, xstrdup(path), src, &x);
+    else { lex_free(&x); free(src); }
     r->files++;
     r->langs |= lang;
-    for (int i = 0; i < 9; i++) if (lang == 1 << i) r->per[i]++;
+    for (int i = 0; i < N_LANGS; i++) if (lang == 1 << i) r->per[i]++;
 }
 
 static const char *sev_name(int s) { return s == 4 ? "CRITICAL" : s == 3 ? "HIGH" : s == 2 ? "MEDIUM" : "LOW"; }
@@ -138,7 +142,9 @@ static void report(Run *r) {
         printf("\n%-8s %s  [CWE-%d, %s]%s\n  ", sev_name(f->sev), f->title, f->cwe, f->id, f->likely ? "" : "  (review)");
         put_safe(f->file, 4096);
         printf(":%d:%d\n    ", f->line, f->col);
-        if (sc_starts(f->id, "SECRET")) puts("(line hidden: contains a credential)");
+        int hide = 0; /* other findings on the same line must not show the credential either */
+        for (int k = 0; k < s->nf; k++) hide |= s->f[k].line == f->line && sc_starts(s->f[k].id, "SECRET") && !strcmp(s->f[k].file, f->file);
+        if (hide) puts("(line hidden: contains a credential)");
         else { put_safe(f->code, 160); putchar('\n'); }
         if (f->why) { printf("  why: "); put_safe(f->why, 300); putchar('\n'); }
         printf("  fix: %s\n", f->fix);
@@ -192,7 +198,7 @@ static void report(Run *r) {
 }
 
 static int cmd_scan(const char *path) {
-    static const char *const SKIP[] = {".git", ".hg", ".svn", "node_modules", "vendor", "third_party", "venv", ".venv", "site-packages", "__pycache__", ".tox", ".gradle", "obj", NULL};
+    static const char *const SKIP[] = {".git", ".hg", ".svn", ".terraform", ".terragrunt-cache", "node_modules", "vendor", "third_party", "venv", ".venv", "site-packages", "__pycache__", ".tox", ".gradle", "obj", NULL};
     Run r;
     memset(&r, 0, sizeof r);
     Db db;
@@ -208,13 +214,15 @@ static int cmd_scan(const char *path) {
             for (int i = 0; i < r.nother; i++) fprintf(stderr, "%s %s", i ? "," : "", r.other[i].name);
             fputc('\n', stderr);
         } else fprintf(stderr, "error: no source code found in %s\n", path);
-        fputs("Supported: C, C++, Java, PHP, Python, Ruby, .NET (C#, VB), Bash\n", stderr);
+        fputs("Supported: C, C++, Java, PHP, Python, Ruby, .NET (C#, VB), Bash, Terraform (AWS)\n", stderr);
         return 2;
     }
+    if (r.langs & L_TF) tf_scan(&r.s);
     printf("Languages:");
-    for (int i = 0, k = 0; i < 9; i++) if (r.per[i]) printf("%s %s (%d)", k++ ? "," : "", lang_name(1 << i), r.per[i]);
+    for (int i = 0, k = 0; i < N_LANGS; i++) if (r.per[i]) printf("%s %s (%d)", k++ ? "," : "", lang_name(1 << i), r.per[i]);
     printf("\n");
     for (int i = 0; i < r.nother; i++) printf("Not scanned, unsupported language: %s (%d files)\n", r.other[i].name, r.other[i].n);
+    if (r.s.notes.n) fputs(r.s.notes.p, stdout);
     report(&r);
     int c[5] = {0};
     for (int i = 0; i < r.s.nf; i++) c[r.s.f[i].sev]++;

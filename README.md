@@ -1,11 +1,12 @@
 # scannito
 
-Finds security weaknesses in source code, using threat intelligence kept in a local database.
+Finds security weaknesses in source code and AWS Terraform, using threat intelligence kept in a local database.
 
     scannito update         # download threat intelligence (run it first, then daily or weekly)
     scannito scan <path>    # scan a source tree
 
-Languages are detected automatically: C, C++, Java, PHP, Python, Ruby, .NET (C#, VB) and Bash.
+Languages are detected automatically: C, C++, Java, PHP, Python, Ruby, .NET (C#, VB), Bash
+and Terraform for AWS.
 If a tree has only other languages, the scan stops with an error. In a mixed tree they are listed
 as not scanned.
 
@@ -48,9 +49,41 @@ You need a C compiler. SQLite and miniz are included.
    (CISA KEV), likelihood (EPSS), public exploits and Splunk detections. It reads
    requirements*.txt, poetry/uv/Pipfile locks, composer files, Gemfile.lock, pom.xml, Gradle files,
    .csproj/.vbproj, packages.config, NuGet locks, conanfile and vcpkg.json.
-3. **Malicious indicators**: addresses, URLs and hashes in the code that threat feeds list as malicious.
+3. **Terraform for AWS**: about 300 kinds of misconfiguration in `.tf`, `.tofu` and `.tfvars` files; see below.
+4. **Malicious indicators**: addresses, URLs and hashes in the code that threat feeds list as malicious.
 
 To accept a finding, put `scannito:ignore` in a comment on that line.
+
+## Terraform
+
+Files are evaluated together, the way Terraform does, so a setting is judged by its final value:
+variables and `.tfvars`, locals, functions, `count`, `for_each`, `dynamic` blocks, local modules,
+`jsonencode`, policy documents and `file()`. Other `.tfvars` files in a folder, such as
+`prod.tfvars`, are each tried in turn, and the finding names the file.
+
+```
+CRITICAL Database has a public address  [CWE-668, TF-DB-PUBLIC]
+  ./modules/db/main.tf:7:3
+    publicly_accessible     = var.public
+  why: module.db.aws_db_instance.this: its security group is open to the internet, value set at ./terraform.tfvars:1
+  fix: Set publicly_accessible to false and keep it in private subnets.
+```
+
+- **Access**: IAM, trust and resource policies (administrator rights, privilege escalation, public
+  or cross-account access, GitHub OIDC trust), public buckets, snapshots, images and functions.
+- **Network**: security groups, network ACLs, public addresses, databases and cluster APIs.
+- **Data**: encryption at rest and in transit, TLS versions, backups, deletion protection.
+- **Detection**: CloudTrail, GuardDuty, Config, flow logs and service logs.
+- **Secrets**: credentials in arguments, defaults, `.tfvars`, container definitions and `user_data`,
+  whose shell scripts are also checked.
+- **Combinations**: for example an instance with a public address, an open security group and an
+  administrator role.
+- **Supply chain**: images without an owner, unpinned modules, state storage.
+
+Coverage was compared with the AWS Security Hub controls and the Prowler check catalog. Checks that
+need a live account, and most availability, tagging and cost checks, are left out.
+
+Scan the project folder rather than one file, or settings made in other files count as missing.
 
 ## Sources
 
@@ -73,7 +106,10 @@ The database is in `~/.local/share/scannito` (Linux), `~/Library/Application Sup
 
 - Analysis stays within one function, so input passed between functions or files can be missed.
 - C and C++ libraries are matched by NVD product name, which covers fewer issues than the other ecosystems.
-- Skipped folders: vendor, third_party, node_modules, virtual environments, obj, version control.
+- Terraform: only AWS resources have rules. Remote modules are not downloaded, only their arguments
+  are checked. Values known only at apply time are not judged. `.tf.json` files are not read.
+  Account state outside the code, such as root MFA, unused keys and patch status, is not visible.
+- Skipped folders: .terraform, vendor, third_party, node_modules, virtual environments, obj, version control.
 - Files over 8 MB are skipped with a warning.
 - Files with tens of thousands of nested, unclosed calls can take minutes or longer. Use a timeout on untrusted code.
 - The Windows and macOS builds compile but have not been tested on those systems.

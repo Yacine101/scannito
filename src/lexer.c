@@ -7,7 +7,8 @@ int lang_of(const char *b) {
         {".hxx", L_CPP}, {".ipp", L_CPP}, {".java", L_JAVA}, {".jsp", L_JAVA}, {".cs", L_CS}, {".cshtml", L_CS},
         {".razor", L_CS}, {".vb", L_VB}, {".php", L_PHP}, {".phtml", L_PHP}, {".inc", L_PHP}, {".php5", L_PHP},
         {".rb", L_RUBY}, {".rake", L_RUBY}, {".ru", L_RUBY}, {".gemspec", L_RUBY}, {".py", L_PY}, {".pyw", L_PY},
-        {".sh", L_BASH}, {".bash", L_BASH}, {".ksh", L_BASH}, {".zsh", L_BASH}};
+        {".sh", L_BASH}, {".bash", L_BASH}, {".ksh", L_BASH}, {".zsh", L_BASH},
+        {".tf", L_TF}, {".tofu", L_TF}, {".tfvars", L_TF}};
     const char *d = strrchr(b, '.');
     for (size_t i = 0; d && i < sizeof E / sizeof *E; i++) if (sc_ieq(d, E[i].e)) return E[i].l;
     if (!strcmp(b, "Rakefile") || !strcmp(b, "Gemfile")) return L_RUBY;
@@ -25,7 +26,7 @@ int lang_of_shebang(const char *s, size_t n) {
 const char *lang_name(int l) {
     switch (l) {
     case L_C: return "C"; case L_CPP: return "C++"; case L_JAVA: return "Java"; case L_CS: return "C#"; case L_VB: return "VB.NET";
-    case L_PHP: return "PHP"; case L_RUBY: return "Ruby"; case L_PY: return "Python"; case L_BASH: return "Bash";
+    case L_PHP: return "PHP"; case L_RUBY: return "Ruby"; case L_PY: return "Python"; case L_BASH: return "Bash"; case L_TF: return "Terraform";
     }
     return "?";
 }
@@ -353,6 +354,56 @@ static void mask_bash(Lexed *x) {
     }
 }
 
+int heredoc_span(const char *s, size_t n, size_t p, size_t *a, size_t *b, size_t *e) {
+    size_t i = p + 2;
+    if (i < n && s[i] == '-') i++;
+    size_t w = i;
+    while (i < n && (id_char(s[i]) || s[i] == '-')) i++;
+    size_t wn = i - w;
+    while (i < n && (s[i] == '\r' || s[i] == ' ')) i++;
+    if (!wn || i >= n || s[i] != '\n') return 0;
+    *a = ++i;
+    while (i < n) {
+        size_t k = i, le = i;
+        while (le < n && s[le] != '\n') le++;
+        while (k < le && (s[k] == ' ' || s[k] == '\t')) k++;
+        size_t t = le;
+        while (t > k && sc_isspace(s[t - 1])) t--;
+        if (t - k == wn && !memcmp(s + k, s + w, wn)) { *b = i; *e = t; return 1; }
+        i = le + 1;
+    }
+    *b = *e = n;
+    return 0;
+}
+
+/* Blanks comments. kind 0: file, 1: inside ${ }, 2: inside a quoted string. Returns where it ends. */
+static size_t mask_tf(Lexed *x, size_t i, int kind, int depth) {
+    char *s = x->code;
+    size_t n = x->len, a, b, e;
+    int braces = 0;
+    for (; i < n; i++) {
+        char d = i + 1 < n ? s[i + 1] : 0;
+        if (kind == 2) {
+            if (s[i] == '\\') i++;
+            else if (s[i] == '"' || s[i] == '\n') return i;
+            else if ((s[i] == '$' || s[i] == '%') && d == s[i] && i + 2 < n && s[i + 2] == '{') i += 2;
+            else if ((s[i] == '$' || s[i] == '%') && d == '{' && depth < 100) i = mask_tf(x, i + 2, 1, depth + 1);
+            continue;
+        }
+        if (s[i] == '"' && depth < 100) i = mask_tf(x, i + 1, 2, depth + 1);
+        else if (s[i] == '#' || (s[i] == '/' && d == '/')) { while (i < n && s[i] != '\n') s[i++] = ' '; }
+        else if (s[i] == '/' && d == '*') {
+            const char *z = sc_memmem(s + i + 2, n - i - 2, "*/", 2);
+            size_t end = z ? (size_t)(z - s) + 2 : n;
+            for (; i < end; i++) if (s[i] != '\n') s[i] = ' ';
+            i--;
+        } else if (s[i] == '<' && d == '<' && heredoc_span(s, n, i, &a, &b, &e)) i = e - 1;
+        else if (kind == 1 && s[i] == '{') braces++;
+        else if (kind == 1 && s[i] == '}' && braces-- == 0) return i;
+    }
+    return i;
+}
+
 void lex_file(Lexed *x, int lang, const char *src, size_t len) {
     memset(x, 0, sizeof *x);
     x->lang = lang; x->src = src; x->len = len;
@@ -366,6 +417,7 @@ void lex_file(Lexed *x, int lang, const char *src, size_t len) {
             x->line_off[x->nlines++] = (int)i + 1;
         }
     if (lang == L_BASH) { mask_bash(x); return; }
+    if (lang == L_TF) { mask_tf(x, 0, 0, 0); return; } /* parsed in hcl.c */
     Lx l = {x, 0, len, 0, 0, 0, 0};
     if (lang == L_PHP || (lang == L_JAVA && sc_memmem(src, len, "<%", 2) && len && src[strspn(src, " \t\r\n")] == '<')) {
         /* template file: start outside code */
