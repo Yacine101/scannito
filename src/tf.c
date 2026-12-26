@@ -1000,7 +1000,7 @@ static void note_modules(void) { /* remote modules, each once */
             if (k == n && n < 256) seen[n++] = src;
         }
     if (!n) return;
-    buf_printf(&out->notes, "Not scanned, %d remote module%s (only the arguments were checked): ", n, n == 1 ? "" : "s");
+    buf_printf(&out->notes, "%d remote module%s, only the arguments were checked: ", n, n == 1 ? "" : "s");
     for (int i = 0; i < n && i < 8; i++) {
         if (i) buf_puts(&out->notes, ", ");
         for (const char *c = seen[i]; *c && c < seen[i] + 200; c++) buf_addc(&out->notes, (unsigned char)*c < 32 || *c == 127 ? ' ' : *c);
@@ -1014,7 +1014,7 @@ static void note_providers(void) {
     for (size_t i = 0; i < sizeof P / sizeof *P; i++) {
         int n = 0;
         for (TFile *f = hcl_files(); f; f = f->next) for (const Block *b = f->body->blocks; b; b = b->next) n += !strcmp(b->type, "resource") && b->nlabel && sc_starts(b->label[0], P[i][0]);
-        if (n) buf_printf(&out->notes, "Not checked, only AWS rules exist: %s resources (%d)\n", P[i][1], n);
+        if (n) buf_printf(&out->notes, "%s, only AWS rules exist (%d resource%s)\n", P[i][1], n, n == 1 ? "" : "s");
     }
 }
 

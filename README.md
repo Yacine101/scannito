@@ -18,17 +18,29 @@ A Flask file that builds SQL from a request parameter, next to `jinja2==2.4.1` i
 `requirements.txt` (shortened):
 
 ```
-CRITICAL SQL statement built from variables  [CWE-89, PY-SQL]
-  ./app.py:6:15
-    return db.execute("SELECT * FROM users WHERE name = '" + name + "'")
-  why: user input from line 5
-  fix: Use parameterized queries; never build SQL from strings.
+CRITICAL (1) -------------------------------------------------------------------
 
-HIGH     jinja2 2.4.1  CVE-2019-10906  CVSS 8.6  EPSS 3.6%
-  Jinja2 sandbox escape via string formatting
-  ./requirements.txt:1
-  fix: upgrade to 2.10.1 or later
+  * SQL statement built from variables                          [CWE-89, PY-SQL]
+    Fix  Use parameterized queries; never build SQL from strings.
+
+    ./app.py:6:15
+      return db.execute("SELECT * FROM users WHERE name = '" + name + "'")
+      Why  user input from line 5
+
+VULNERABLE DEPENDENCIES (1) ----------------------------------------------------
+
+  * jinja2 2.4.1 (1)
+    ./requirements.txt:1
+    Fix  Upgrade to 2.10.1 or later.
+
+    HIGH      CVE-2019-10906  CVSS 8.6  EPSS 3.6%
+      Jinja2 sandbox escape via string formatting
 ```
+
+The same problem in several places is listed once, with every place under it. A summary at the end
+counts findings by severity and names the files to start with. Output fits the width of the terminal
+and uses colour there; set `NO_COLOR` to turn colour off. When piped or saved to a file, it is plain
+and long lines are not wrapped.
 
 ## Install on Linux
 
@@ -93,11 +105,13 @@ variables and `.tfvars`, locals, functions, `count`, `for_each`, `dynamic` block
 `prod.tfvars`, are each tried in turn, and the finding names the file.
 
 ```
-CRITICAL Database has a public address  [CWE-668, TF-DB-PUBLIC]
-  ./modules/db/main.tf:7:3
-    publicly_accessible     = var.public
-  why: module.db.aws_db_instance.this: its security group is open to the internet, value set at ./terraform.tfvars:1
-  fix: Set publicly_accessible to false and keep it in private subnets.
+  * Database has a public address                        [CWE-668, TF-DB-PUBLIC]
+    Fix  Set publicly_accessible to false and keep it in private subnets.
+
+    ./modules/db/main.tf:7:3
+      publicly_accessible     = var.public
+      Why  module.db.aws_db_instance.this: its security group is open to the
+           internet, value set at ./terraform.tfvars:1
 ```
 
 - **Access**: IAM, trust and resource policies (administrator rights, privilege escalation, public

@@ -8,9 +8,14 @@ export SCANNITO_HOME="$tmp/none"
 fail=0
 bad() { echo "FAIL: $*"; fail=1; }
 
+unset COLUMNS
+# "file line CWE id" for each finding: a rule heading is followed by its places, indented by four.
+places() { awk '/\[CWE-[0-9]+, [A-Z0-9-]+\]$/ { n = split($0, t, /[][]/); split(t[n-1], id, ", ") }
+    /^    [^ ].*:[0-9]+:[0-9]+(  \(review\))?$/ { sub(/^ *(\.\/)?/, ""); n = split($0, a, ":"); print a[1], a[n-1], id[1], id[2] }'; }
+
 for f in vuln/*; do
     awk '{ s = $0; while (match(s, /EXPECT CWE-[0-9]+/)) { print NR " " substr(s, RSTART + 7, RLENGTH - 7); s = substr(s, RSTART + RLENGTH) } }' "$f" | sort >"$tmp/want"
-    "$bin" scan "$f" | awk '/\[CWE-[0-9]+, /{ match($0, /CWE-[0-9]+/); c = substr($0, RSTART, RLENGTH); getline; n = split($0, a, ":"); print a[n-1] " " c }' | sort >"$tmp/got"
+    "$bin" scan "$f" | places | awk '{ print $2, $3 }' | sort >"$tmp/got"
     diff "$tmp/want" "$tmp/got" >"$tmp/diff" || { bad "$f (< missed, > unexpected)"; cat "$tmp/diff"; }
 done
 for f in safe/*; do
@@ -22,7 +27,7 @@ done
 (cd tf/vuln && find . -name '*.tf' | sed 's|^\./||' | while read -r f; do
     awk -v f="$f" '{ s = $0; while (match(s, /WANT [A-Z0-9-]+/)) { print f " " NR " " substr(s, RSTART + 5, RLENGTH - 5); s = substr(s, RSTART + RLENGTH) } }' "$f"
 done; cat ../extra.want) | sort >"$tmp/want"
-(cd tf/vuln && "$bin" scan .) | awk '/\[CWE-[0-9]+, /{ match($0, /, [A-Z0-9-]+\]/); id = substr($0, RSTART + 2, RLENGTH - 3); getline; sub(/^ *(\.\/)?/, ""); n = split($0, a, ":"); print a[1] " " a[2] " " id }' | sort >"$tmp/got"
+(cd tf/vuln && "$bin" scan .) | places | awk '{ print $1, $2, $4 }' | sort >"$tmp/got"
 diff "$tmp/want" "$tmp/got" >"$tmp/diff" || { bad "tf/vuln (< missed, > unexpected)"; cat "$tmp/diff"; }
 "$bin" scan tf/safe >"$tmp/out" 2>&1 || { bad "false positive in tf/safe"; cat "$tmp/out"; }
 "$bin" scan tf/vuln | grep -Eq 'wJalrX|Tr0ub4|Sup3rS|hunter2|tok_9f8|a8f5f1' && bad "a secret was printed"
@@ -38,6 +43,12 @@ echo 'p = true' >"$tmp/env/prod.tfvars"
 printf 'resource "aws_ebs_volume" "a" {\n  x = [1,, }\n}\nresource "aws_kms_key" "k" {}\n' >"$tmp/env/main.tf"
 "$bin" scan "$tmp/env" 2>&1 | grep -q 'TF-KMS-ROTATION' || bad "recovery after a parse error"
 "$bin" scan "$tmp/env" 2>&1 | grep -q 'warning: .*main.tf:2: cannot parse' || bad "parse error warning"
+
+# output fits the screen (only paths may be longer), and is plain when piped
+for w in 40 60 80 200; do
+    LC_ALL=C COLUMNS=$w "$bin" scan tf/vuln | awk -v w=$w 'length > w && !/^    [^ ]+:[0-9]+:[0-9]+/ && !/^ +[0-9]+ +[0-9]+ +[0-9]+ +[0-9]+  / { print; bad = 1 } END { exit bad }' >"$tmp/out" || { bad "lines wider than $w"; head -3 "$tmp/out"; }
+done
+"$bin" scan tf/vuln | grep -q "$(printf '\033')" && bad "colour codes in piped output"
 
 echo 'package main' >"$tmp/x.go"
 "$bin" scan "$tmp/x.go" 2>"$tmp/err"; [ $? -eq 2 ] || bad "unsupported language must exit 2"
