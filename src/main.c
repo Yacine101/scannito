@@ -2,12 +2,14 @@
 #include "feeds.h"
 #include "hcl.h"
 #include "report.h"
+#include "update.h"
 
 #define MAX_FILE ((size_t)8 << 20)
 
 static void usage(FILE *f) {
-    fputs("scannito " SC_VERSION "\n\n"
-          "  scannito update         download threat intelligence into the local database\n"
+    const char *b = build_commit();
+    fprintf(f, "scannito " SC_VERSION "%s%.7s%s%s\n\n", *b ? " (" : "", b, strchr(b, '+') ? ", with local changes" : "", *b ? ")" : "");
+    fputs("  scannito update         get new threat intelligence, and the newest scannito from GitHub\n"
           "  scannito scan <path>    scan a source tree\n\n"
           "Languages: C, C++, Java, PHP, Python, Ruby, .NET (C#, VB), Bash,\n"
           "           Terraform (AWS)\n", f);
@@ -47,12 +49,27 @@ static int cmd_update(void) {
         } else { ui_put(S_RED, "FAILED "); printf("  %s\n", c.err); bad++; }
         fflush(stdout);
     }
+    ui_heading(S_BOLD, "UPDATING SCANNITO");
+    putchar('\n');
+    UpState up = UP_LEFT;
+    Buf msg = {0}, cmd = {0};
+    if (sc_env("SCANNITO_NO_SELF_UPDATE")) buf_puts(&msg, "turned off by SCANNITO_NO_SELF_UPDATE");
+    else {
+        ui_put(S_DIM, "  Checking GitHub; a new version takes a minute to build\n");
+        fflush(stdout);
+        up = self_update(dir, &msg, &cmd);
+    }
+    static const struct { const char *label; Style st; } UP[] = {{"ok       ", S_GREEN}, {"updated  ", S_GREEN}, {"to do    ", S_YELLOW}, {"skipped  ", S_YELLOW}, {"FAILED   ", S_RED}};
+    ui_para(2, UP[up].label, UP[up].st, S_NONE, msg.p ? msg.p : "");
+    if (cmd.n) { printf("\n  Run:\n    "); ui_put(S_BOLD, "%s", cmd.p); putchar('\n'); } /* never wrapped, so it can be copied */
+    buf_free(&msg);
+    buf_free(&cmd);
     ui_heading(S_BOLD, "SUMMARY");
     printf("\n  %d sources updated, %d failed, %d skipped\n  Database: %s\n", ok, bad, skipped, path);
     db_close(&db);
     free(dir);
     free(path);
-    return bad ? 2 : 0;
+    return bad || up == UP_FAILED ? 2 : 0;
 }
 
 /* ---------- scan ---------- */

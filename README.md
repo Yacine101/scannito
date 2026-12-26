@@ -2,7 +2,7 @@
 
 Finds security weaknesses in source code and AWS Terraform, using threat intelligence kept in a local database.
 
-    scannito update         # download threat intelligence (run it first, then daily or weekly)
+    scannito update         # get threat intelligence and the newest scannito (run it first, then daily or weekly)
     scannito scan <path>    # scan a source tree
 
 Languages are detected automatically: C, C++, Java, PHP, Python, Ruby, .NET (C#, VB), Bash
@@ -46,10 +46,22 @@ and long lines are not wrapped.
 
 1. Install a C compiler, make, git and curl (`update` uses its library):
 
+   Debian, Ubuntu:
+
    ```
-   sudo apt install build-essential git curl     # Debian, Ubuntu
-   sudo dnf install gcc make git curl         # Fedora, RHEL
-   sudo pacman -S --needed base-devel git curl   # Arch
+   sudo apt install build-essential git curl
+   ```
+
+   Fedora, RHEL:
+
+   ```
+   sudo dnf install gcc make git curl
+   ```
+
+   Arch:
+
+   ```
+   sudo pacman -S --needed base-devel git curl
    ```
 
 2. Build it and put it on your PATH:
@@ -70,7 +82,14 @@ and long lines are not wrapped.
    scannito scan ~/my-project
    ```
 
-To upgrade, run `git pull && make` in the folder and repeat the `install` command. To uninstall,
+`scannito update` also upgrades scannito itself, with its built-in rules, from the `master` branch of
+this repository: it downloads the source over HTTPS, builds it, checks that it starts and replaces the
+installed program. That needs make and a C compiler. If the program is in a system folder such as
+`/usr/local/bin`, it prints the `sudo` command for the last step instead. Copies built with local
+changes, or inside a source folder, are never replaced. On Windows it only tells you that a new version
+is available. Set `SCANNITO_NO_SELF_UPDATE=1` to update the threat data only.
+
+To uninstall,
 delete `/usr/local/bin/scannito` and the database folder `~/.local/share/scannito`.
 
 ## Other systems
